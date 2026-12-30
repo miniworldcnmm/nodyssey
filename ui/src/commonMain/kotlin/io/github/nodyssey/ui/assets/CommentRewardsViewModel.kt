@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.nodyssey.data.DailyQuota
 import io.github.nodyssey.data.NODESEEK_ZONE
 import io.github.nodyssey.data.session.SessionState
+import io.github.nodyssey.data.settings.CommentRewardsPosition
 import io.github.nodyssey.data.settings.UserSettings
 import io.github.nodyssey.di.AppContainer
 import io.github.plaza.core.AppClock
@@ -31,10 +32,9 @@ import kotlin.time.Instant
 internal data class CommentRewardsState(
     val quota: DailyQuota?,
     val stale: Boolean = false,
-    val expanded: Boolean = false,
     val keepAfterLimit: Boolean = false,
 ) {
-    val visible: Boolean get() = expanded || keepAfterLimit || !complete
+    val visible: Boolean get() = keepAfterLimit || !complete
 
     val complete: Boolean
         get() {
@@ -48,12 +48,18 @@ internal class CommentRewardsViewModel(
     private val session: StateFlow<SessionState>,
     private val clock: AppClock,
     settings: Flow<UserSettings>,
+    private val readPosition: suspend () -> CommentRewardsPosition = { CommentRewardsPosition() },
+    private val savePosition: suspend (CommentRewardsPosition) -> Unit = {},
     private val readQuota: suspend () -> DailyQuota,
 ) : ViewModel() {
     private data class Owner(val account: Int, val day: LocalDate)
 
     private val _state = MutableStateFlow<CommentRewardsState?>(null)
     val state = _state.asStateFlow()
+
+    // One placement across the three readers. Wait for it before drawing on cold start.
+    private val _position = MutableStateFlow<CommentRewardsPosition?>(null)
+    val position = _position.asStateFlow()
 
     // Wait for the stored preference before the first read, even on a signed-in cold start.
     private var enabled = false
@@ -62,11 +68,10 @@ internal class CommentRewardsViewModel(
     private var readers = 0
     private var needsRefresh = true
     private var request: Job? = null
-    private var expandOnResult = false
-    private var collapse: Job? = null
     private var midnight: Job? = null
 
     init {
+        viewModelScope.launch { _position.value = readPosition() }
         viewModelScope.launch {
             settings.map { it.showCommentRewards to it.keepCommentRewardsAfterLimit }
                 .distinctUntilChanged()
@@ -106,6 +111,13 @@ internal class CommentRewardsViewModel(
 
     fun tap() = sync(manual = true)
 
+    fun move(position: CommentRewardsPosition) {
+        if (_position.value == position) return
+        _position.value = position
+        // Keep the new position for this session even if writing preferences fails.
+        viewModelScope.launch { runCatchingExceptCancellation { savePosition(position) } }
+    }
+
     private fun currentOwner(): Owner? {
         val account = session.value
         if (!enabled || !account.isSignedIn) return null
@@ -118,7 +130,6 @@ internal class CommentRewardsViewModel(
         if (owner != current) {
             owner = current
             request?.cancel()
-            collapse?.cancel()
             midnight?.cancel()
             midnight = null
             _state.value = null
@@ -133,31 +144,17 @@ internal class CommentRewardsViewModel(
                 sync()
             }
         }
-        // A retained full pill still responds to taps, without polling or replaying the reward on replies.
+        // A retained full pill still responds to taps without polling after each reply.
         if (_state.value?.complete == true && !(manual && keepAfterLimit)) return
         if (!published && !manual && (readers == 0 || !needsRefresh)) return
         needsRefresh = false
         // Only a new publication invalidates an in-flight read: it may have started before the write.
         if (published) request?.cancel()
-        if (request?.isActive == true) {
-            if (manual) expandOnResult = true
-            return
-        }
-        expandOnResult = published || manual
+        if (request?.isActive == true) return
         request = viewModelScope.launch {
             val quota = runCatchingExceptCancellation { readQuota() }.getOrNull()?.takeIf { it.isKnown }
             if (!isActive || currentOwner() != current) return@launch
-            val previous = _state.value
-            val next = CommentRewardsState(quota ?: previous?.quota, stale = quota == null, keepAfterLimit = keepAfterLimit)
-            val showDetails = expandOnResult || (next.complete && previous?.quota != null)
-            collapse?.cancel()
-            _state.value = next.copy(expanded = showDetails)
-            if (showDetails) {
-                collapse = viewModelScope.launch {
-                    delay(3_000)
-                    _state.value = _state.value?.copy(expanded = false)
-                }
-            }
+            _state.value = CommentRewardsState(quota ?: _state.value?.quota, stale = quota == null, keepAfterLimit = keepAfterLimit)
         }
     }
 
@@ -168,6 +165,8 @@ internal class CommentRewardsViewModel(
                     session = container.sessionRepository.state,
                     clock = container.clock,
                     settings = container.settingsRepository.settings,
+                    readPosition = container.settingsRepository::commentRewardsPosition,
+                    savePosition = container.settingsRepository::setCommentRewardsPosition,
                 ) {
                     container.assetsRepository.commentQuota()
                 }

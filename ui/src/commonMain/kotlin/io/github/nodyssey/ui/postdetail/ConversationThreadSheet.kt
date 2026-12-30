@@ -404,7 +404,7 @@ internal fun ConversationThreadSheet(
                     }
                 }
             }
-            CommentRewardsPill(Modifier.align(Alignment.BottomStart).padding(Spacing.md), rewards)
+            CommentRewardsPill(current = rewards)
         }
 
         if (rootContent != null && !rootContent.isMine) {

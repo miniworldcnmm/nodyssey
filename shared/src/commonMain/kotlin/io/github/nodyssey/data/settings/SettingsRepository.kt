@@ -516,6 +516,23 @@ class SettingsRepository(
 
     suspend fun setKeepCommentRewardsAfterLimit(enabled: Boolean) = edit { it[KEY_KEEP_COMMENT_REWARDS_AFTER_LIMIT] = enabled }
 
+    // Placement belongs to this device. Keeping it out of UserSettings avoids invalidating every
+    // settings observer when the button moves, and never persists an account's quota.
+    suspend fun commentRewardsPosition(): CommentRewardsPosition {
+        val prefs = preferences()
+        return CommentRewardsPosition(
+            x = prefs[KEY_REWARDS_X]?.takeIf { it in 0f..1f } ?: 0f,
+            y = prefs[KEY_REWARDS_Y]?.takeIf { it in 0f..1f } ?: 1f,
+            collapsed = prefs[KEY_REWARDS_COLLAPSED] ?: false,
+        )
+    }
+
+    suspend fun setCommentRewardsPosition(position: CommentRewardsPosition) = edit {
+        it[KEY_REWARDS_X] = position.x
+        it[KEY_REWARDS_Y] = position.y
+        it[KEY_REWARDS_COLLAPSED] = position.collapsed
+    }
+
     suspend fun setHideUserSignatures(enabled: Boolean) = edit { it[KEY_HIDE_USER_SIGNATURES] = enabled }
 
     suspend fun setShowAuthorAccountInfo(enabled: Boolean) = edit { it[KEY_SHOW_AUTHOR_ACCOUNT_INFO] = enabled }
@@ -1029,6 +1046,9 @@ class SettingsRepository(
         private val KEY_REPLY_ACTIONS_SPREAD = booleanPreferencesKey("reply_actions_spread")
         private val KEY_SHOW_COMMENT_REWARDS = booleanPreferencesKey("show_comment_rewards")
         private val KEY_KEEP_COMMENT_REWARDS_AFTER_LIMIT = booleanPreferencesKey("keep_comment_rewards_after_limit")
+        private val KEY_REWARDS_X = floatPreferencesKey("comment_rewards_x")
+        private val KEY_REWARDS_Y = floatPreferencesKey("comment_rewards_y")
+        private val KEY_REWARDS_COLLAPSED = booleanPreferencesKey("comment_rewards_collapsed")
         private val KEY_HIDE_USER_SIGNATURES = booleanPreferencesKey("hide_user_signatures")
         private val KEY_SHOW_AUTHOR_ACCOUNT_INFO = booleanPreferencesKey("show_author_account_info")
         private val KEY_ACCOUNT_BADGE_STYLE = stringPreferencesKey("account_badge_style")
@@ -1195,6 +1215,9 @@ sealed interface HolidayWriteResult {
 
 /** Which composer's formatting strip a stored arrangement belongs to. */
 enum class ComposerSurface { POST, REPLY, MESSAGE }
+
+/** Fractions of the available travel. A collapsed button rests at x = 0 (left) or 1 (right). */
+data class CommentRewardsPosition(val x: Float = 0f, val y: Float = 1f, val collapsed: Boolean = false)
 
 data class UserSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,

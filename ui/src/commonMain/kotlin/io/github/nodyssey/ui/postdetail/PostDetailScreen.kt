@@ -1002,9 +1002,7 @@ fun PostDetailScreen(
 
         if (state.hasContent && !replyOpen && peek == null && state.conversationSheet == null) {
             CommentRewardsPill(
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 12.dp, end = 12.dp, bottom = bottomInset + readingControlsHeight),
+                modifier = Modifier.padding(top = topInset, bottom = bottomInset + readingControlsHeight),
                 current = rewards,
             )
         }

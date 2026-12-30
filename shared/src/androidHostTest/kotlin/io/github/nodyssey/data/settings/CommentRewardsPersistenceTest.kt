@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -37,19 +38,25 @@ class CommentRewardsPersistenceTest {
         }
 
         open { setHideUserSignatures(true) }
+        val tucked = CommentRewardsPosition(1f, 0.37f, collapsed = true)
         open {
+            assertEquals(CommentRewardsPosition(), commentRewardsPosition())
+            setCommentRewardsPosition(tucked)
             assertTrue(settings.first().showCommentRewards)
             assertFalse(settings.first().keepCommentRewardsAfterLimit)
             setKeepCommentRewardsAfterLimit(true)
             setShowCommentRewards(false)
         }
         open {
+            assertEquals(tucked, commentRewardsPosition())
             assertFalse(settings.first().showCommentRewards)
             assertTrue(settings.first().keepCommentRewardsAfterLimit)
             assertTrue(settings.first().hideUserSignatures)
             setShowCommentRewards(true)
+            setCommentRewardsPosition(tucked.copy(collapsed = false))
         }
         open {
+            assertEquals(tucked.copy(collapsed = false), commentRewardsPosition())
             assertTrue(settings.first().showCommentRewards)
             assertTrue(settings.first().keepCommentRewardsAfterLimit)
         }
